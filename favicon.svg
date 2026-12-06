@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#EAD6A0"/>
+      <stop offset="0.45" stop-color="#C2A25A"/>
+      <stop offset="1" stop-color="#8A6A2A"/>
+    </linearGradient>
+  </defs>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="15" fill="#FDF3EE" stroke="url(#gold)" stroke-width="2.5"/>
+  <rect x="6.5" y="6.5" width="51" height="51" rx="10" fill="none" stroke="#C2A25A" stroke-width="1.2" opacity="0.65"/>
+  <text x="32" y="40" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="20" font-weight="700" font-style="italic" fill="#6E3440">A&amp;A</text>
+</svg>
