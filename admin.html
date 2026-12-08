@@ -87,6 +87,9 @@
 
       <div id="token-warning" class="hidden rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs leading-6 text-amber-900"></div>
 
+      <!-- تأكيدات محفوظة على هذا الجهاز ولم تُرسل بعد -->
+      <div id="pending-area" class="hidden space-y-3"></div>
+
       <!-- إحصائيات -->
       <div class="grid grid-cols-3 gap-3">
         <div class="stat-card rounded-2xl p-4 text-center shadow-sm">
@@ -122,6 +125,7 @@
     const ADMIN = CFG.admin || {};
     const TOKEN = (GH.token || "").trim();
     const AUTH_KEY = "wedding-admin-auth";
+    const LOCAL_KEY = "wedding-pending-rsvps";
 
     let submissions = [];
     let isAuthed = false;
@@ -228,6 +232,92 @@
       await loadSubmissions();
     }
 
+    /* ====================== تأكيدات محفوظة محليًا ====================== */
+    function readPending() {
+      try {
+        const list = JSON.parse(localStorage.getItem(LOCAL_KEY) || "[]");
+        return Array.isArray(list) ? list : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function writePending(list) {
+      try {
+        localStorage.setItem(LOCAL_KEY, JSON.stringify(list));
+      } catch (_) {
+        /* التخزين قد يكون ممنوع */
+      }
+    }
+
+    async function uploadSubmission(payload) {
+      if (!TOKEN) throw new Error("التوكن غير مضبوط في config.js");
+      const filename = `rsvp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`;
+      const content = JSON.stringify({
+        name: payload.name,
+        attendance: payload.attendance,
+        wish: payload.wish || null,
+        phone: payload.phone || null,
+        submittedAt: payload.submittedAt || new Date().toISOString()
+      });
+      const base64 = btoa(unescape(encodeURIComponent(content)));
+      return githubRequest(`/contents/${GH.folder}/${filename}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: `RSVP: ${payload.name} (${payload.attendance === "YES" ? "attending" : "regrets"})`,
+          content: base64
+        })
+      });
+    }
+
+    async function sendPending(index) {
+      const list = readPending();
+      const item = list[index];
+      if (!item) return;
+      try {
+        await uploadSubmission(item);
+        list.splice(index, 1);
+        writePending(list);
+        toast("تم إرسال التأكيد للريبو.");
+        renderPending();
+        await loadSubmissions();
+      } catch (err) {
+        toast(`تعذر الإرسال: ${err.message}`);
+      }
+    }
+
+    function discardPending(index) {
+      const list = readPending();
+      if (!confirm(`حذف تأكيد «${list[index] && list[index].name ? list[index].name : ""}» من هذا الجهاز؟`)) return;
+      list.splice(index, 1);
+      writePending(list);
+      renderPending();
+    }
+
+    function renderPending() {
+      const area = $("pending-area");
+      const list = readPending();
+      area.textContent = "";
+      if (!list.length) {
+        area.classList.add("hidden");
+        return;
+      }
+      area.classList.remove("hidden");
+
+      const note = document.createElement("div");
+      note.className = "rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs leading-6 text-amber-900";
+      note.textContent = TOKEN
+        ? `فيه ${list.length} تأكيد محفوظ على هذا الجهاز ولم يُرسل للريبو بعد. اضغط «إرسال الآن» لرفعه.`
+        : `فيه ${list.length} تأكيد محفوظ على هذا الجهاز فقط. عشان يترفع للريبو لازم تضيف التوكن في config.js.`;
+      area.appendChild(note);
+
+      list.forEach((item, index) => {
+        const card = buildCard(item, { local: true, index });
+        area.appendChild(card);
+      });
+    }
+
     /* ============================ العرض ============================ */
     function renderStats() {
       $("stat-total").textContent = submissions.length;
@@ -235,7 +325,7 @@
       $("stat-no").textContent = submissions.filter((s) => s.attendance !== "YES").length;
     }
 
-    function buildCard(item) {
+    function buildCard(item, opts = {}) {
       const card = document.createElement("div");
       card.className = "rounded-2xl border border-goldLeaf/40 bg-white p-4 shadow-sm";
 
@@ -254,6 +344,12 @@
         : "rounded-full bg-rose-50 px-3 py-1 text-xs font-bold text-rose-700 border border-rose-200";
       badge.textContent = attending ? "سيحضر ✓" : "معتذر";
       top.appendChild(badge);
+      if (opts.local) {
+        const localBadge = document.createElement("span");
+        localBadge.className = "rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800 border border-amber-200";
+        localBadge.textContent = "لم يُرسل بعد";
+        top.insertBefore(localBadge, badge);
+      }
       card.appendChild(top);
 
       if (item.phone) {
@@ -298,10 +394,28 @@
       del.type = "button";
       del.className = "rounded-lg border border-rose-200 px-3 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50";
       del.textContent = "حذف";
-      del.addEventListener("click", () => {
-        deleteSubmission(item).catch((err) => toast(`تعذر الحذف: ${err.message}`));
-      });
-      footer.appendChild(del);
+
+      if (opts.local) {
+        const actions = document.createElement("div");
+        actions.className = "flex gap-2";
+
+        const send = document.createElement("button");
+        send.type = "button";
+        send.className = "rounded-lg border border-emerald-200 px-3 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-40";
+        send.textContent = TOKEN ? "إرسال الآن" : "إرسال (يحتاج توكن)";
+        send.disabled = !TOKEN;
+        send.addEventListener("click", () => sendPending(opts.index));
+        actions.appendChild(send);
+
+        del.addEventListener("click", () => discardPending(opts.index));
+        actions.appendChild(del);
+        footer.appendChild(actions);
+      } else {
+        del.addEventListener("click", () => {
+          deleteSubmission(item).catch((err) => toast(`تعذر الحذف: ${err.message}`));
+        });
+        footer.appendChild(del);
+      }
       card.appendChild(footer);
 
       return card;
@@ -350,6 +464,7 @@
         error.textContent = `تعذر تحميل الإرسالات: ${err.message}`;
         list.appendChild(error);
       }
+      renderPending();
     }
 
     /* ============================ التصدير ============================ */
