@@ -1,0 +1,6 @@
+# ملفات محلية مش جزء من الموقع المنشور
+.playwright-mcp/
+verify-*.png
+*.log
+.DS_Store
+Thumbs.db
